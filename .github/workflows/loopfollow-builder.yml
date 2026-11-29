@@ -189,7 +189,11 @@ jobs:
         working-directory: loopfollow
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease \
+          # The watch app is part of the source from the version that brought it; it is signed with the same key,
+          # which the watch link requires.
+          TASKS=":app:assembleRelease"
+          if [ -d wear ]; then TASKS="$TASKS :wear:assembleRelease"; fi
+          ./gradlew $TASKS \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:+UseParallelGC" \
             -Dorg.gradle.workers.max=2 \
             -PlfAppSuffix="$APP_SUFFIX" \
@@ -205,6 +209,11 @@ jobs:
           APK_NAME="loopfollow-$APP_VERSION$FILE_SUFFIX.apk"
           mv loopfollow/app/build/outputs/apk/release/*.apk "out/$APK_NAME"
           echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          if [ -d loopfollow/wear/build/outputs/apk/release ]; then
+            WEAR_APK_NAME="loopfollow-watch-$APP_VERSION$FILE_SUFFIX.apk"
+            mv loopfollow/wear/build/outputs/apk/release/*.apk "out/$WEAR_APK_NAME"
+            echo "WEAR_APK_NAME=$WEAR_APK_NAME" >> "$GITHUB_ENV"
+          fi
           rm -rf "$RUNNER_TEMP/keystore"
           ls -l out
 
@@ -217,13 +226,27 @@ jobs:
           archive: false
           retention-days: 14
 
+      - name: Upload watch APK
+        id: wear_apk
+        if: env.WEAR_APK_NAME != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/${{ env.WEAR_APK_NAME }}
+          archive: false
+          retention-days: 14
+
       - name: Show download link
         env:
           APK_URL: ${{ steps.apk.outputs.artifact-url }}
+          WEAR_APK_URL: ${{ steps.wear_apk.outputs.artifact-url }}
         run: |
           {
             echo "## 📱 [Download LoopFollow $APP_VERSION]($APK_URL)"
             echo "Open this page on your phone in the web browser (not the GitHub app), tap the link, then tap the downloaded file to install."
+            if [ -n "$WEAR_APK_URL" ]; then
+              echo
+              echo "⌚ [LoopFollow for Wear OS]($WEAR_APK_URL) is installed on the watch from a computer or with a sideloading app; see the LoopFollow docs."
+            fi
             echo
             echo "_Available for 14 days._ LoopFollow is not a medical device. Its alarms are an extra layer, not your main alarm: make sure other alarms are set up, for example in the CGM app or the loop app."
           } >> "$GITHUB_STEP_SUMMARY"
